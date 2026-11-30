@@ -312,6 +312,7 @@ export function createTodoView(ctx) {
   function repaint() {
     paintSidebar();
     drawerRefresh?.();
+    ctx.linksChanged?.();
     if (!ctx.isActive()) return;
     if (headingBox?.isConnected) {
       const next = heading();
@@ -1588,6 +1589,12 @@ export function createTodoView(ctx) {
       if (selectedId && !ids.includes(selectedId) && ids[0]) select(ids[0]);
     },
     selectedId: () => selectedId,
+    // Open todos first, so a chip names the work still in progress.
+    todosFor(entry) {
+      const source = entry.source ?? 'codex';
+      return todos.filter(todo => todo.sessions.some(ref => ref.source === source && ref.id === entry.id))
+        .sort((a, b) => (a.status === 'done') - (b.status === 'done'));
+    },
     hasGhostty: () => ghostty,
   };
 }

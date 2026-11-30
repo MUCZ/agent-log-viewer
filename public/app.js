@@ -828,7 +828,8 @@ function dayTimeline(groups, cards, rows) {
           el('strong', '', entry.title),
           el('div', `tl-tip-row tone-${group.color}`, el('span', 'tl-dot'), `${group.name} · ${sourceNames[entry.source ?? 'codex']}`),
           el('div', 'tl-tip-row', `${timeRange(entry)} · ${duration(entry.activeMs)} active`),
-          el('div', 'tl-tip-row', `${tokens} · ${count(entry.turns, 'prompt')}`));
+          el('div', 'tl-tip-row', `${tokens} · ${count(entry.turns, 'prompt')}`),
+          ...todoView.todosFor(entry).map(todo => el('div', 'tl-tip-row tl-tip-todo', icon(todo.status === 'done' ? 'check' : 'todo'), todo.title)));
         tip.hidden = false;
       });
       session.addEventListener('mouseleave', () => {
@@ -892,6 +893,35 @@ function projectIndex(groups, cards) {
   return distributionCard('Projects', unit, segments, index, el('span', 'section-count', number.format(groups.length)));
 }
 
+// A session's todos, shown as a chip before the preview. The todo view lists sessions by todo, so it skips the chip.
+const rowEntries = new WeakMap();
+function paintSessionTodo(row) {
+  const entry = rowEntries.get(row);
+  const info = row.querySelector('.session-info');
+  if (!entry || !info) return;
+  let line = info.querySelector('.session-sub');
+  line?.querySelector('.session-todo')?.remove();
+  const todos = view === 'todo' ? [] : todoView.todosFor(entry);
+  if (!todos.length) {
+    if (line && !line.childElementCount) line.remove();
+    return;
+  }
+  const [first] = todos;
+  const chip = el('span', `session-todo${first.status === 'done' ? ' is-done' : ''}`,
+    icon(first.status === 'done' ? 'check' : 'todo'), el('span', 'visually-hidden', 'Todo: '),
+    el('span', 'session-todo-title', first.title), todos.length > 1 ? el('span', 'session-todo-more', '+' + (todos.length - 1)) : null);
+  chip.title = todos.map(todo => `Todo: ${todo.title} · ${{ todo: 'To do', doing: 'In progress', done: 'Done' }[todo.status]}`).join('\n');
+  if (!line) {
+    line = el('span', 'session-sub');
+    info.querySelector('.session-title').after(line);
+  }
+  line.prepend(chip);
+}
+
+function paintSessionTodos() {
+  for (const row of main.querySelectorAll('.session-row')) paintSessionTodo(row);
+}
+
 function sessionRow(entry, peakTokens) {
   const label = el('span', 'session-title', entry.title);
   const trimmedTitle = entry.title.replace(/…$/, '').toLocaleLowerCase();
@@ -912,11 +942,13 @@ function sessionRow(entry, peakTokens) {
   const source = entry.source ?? 'codex';
   const session = el('button', `session-row tone-${projectColor.get(entry.cwd) ?? 'blue'}`,
     time, el('span', `row-source harness-${source}`, harnessLabel(source)),
-    el('span', 'session-info', label, preview),
+    el('span', 'session-info', label, preview ? el('span', 'session-sub', preview) : null),
     fileInfo, usage,
     el('span', 'row-chevron', icon('right')));
   session.type = 'button';
   label.title = entry.title;
+  rowEntries.set(session, entry);
+  paintSessionTodo(session);
   session.addEventListener('click', () => openDetail(entry, session));
   return session;
 }
@@ -1785,6 +1817,7 @@ const todoView = createTodoView({
   refreshSnapshot: () => refresh(),
   closeDrawer: () => detail.close(),
   navigate: openTodo,
+  linksChanged: paintSessionTodos,
 });
 
 // Claim a #todo/<id> address before the first render can pick another todo.
