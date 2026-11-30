@@ -1,4 +1,5 @@
 import { recentProjectEntries, indexProjects, indexProjectTree, folderSessions } from './project-tree.js';
+import { createTodoView } from './todo-view.js';
 
 const $ = selector => document.querySelector(selector);
 
@@ -31,6 +32,14 @@ const glyphs = {
   check: ['m5.5 12.5 4 4 9-9'],
   alert: ['M12 7.5v5.5', 'M12 16.5h.01'],
   link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
+  unlink: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1', 'M4 4l16 16'],
+  todo: ['M8 4h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4Z', 'm8.5 12.2 2.4 2.4 4.8-5'],
+  circle: ['M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z'],
+  progress: ['M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z', 'M12 7.5a4.5 4.5 0 0 1 0 9Z'],
+  plus: ['M12 5.5v13M5.5 12h13'],
+  play: ['M8 5.8v12.4a.8.8 0 0 0 1.2.7l9.8-6.2a.8.8 0 0 0 0-1.4L9.2 5.1a.8.8 0 0 0-1.2.7Z'],
+  trash: ['M4.5 7h15M10 11v6M14 11v6', 'M6.5 7l.8 11.2A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.8L17.5 7M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7'],
+  grip: ['M9.5 6.5h.01M14.5 6.5h.01M9.5 12h.01M14.5 12h.01M9.5 17.5h.01M14.5 17.5h.01'],
 };
 
 function icon(name) {
@@ -136,7 +145,7 @@ const detail = $('#detail');
 const detailContent = $('#detail-content');
 const main = $('#main');
 const viewButtons = [...document.querySelectorAll('.view-nav button')];
-const searches = { date: '', project: '' };
+const searches = { date: '', project: '', todo: '' };
 const sourceFilter = $('#source');
 const selectedSource = () => sourceFilter.querySelector('input:checked')?.value ?? '';
 const sourceNames = { codex: 'Codex', claude: 'Claude Code', pi: 'Pi' };
@@ -180,6 +189,15 @@ function stopReport() {
 
 function showReportRoute() {
   if (!snapshot) return;
+  const todoRoute = location.hash.match(/^#todo(?:\/([\w-]+))?$/);
+  if (todoRoute) {
+    view = 'todo';
+    tab = 'activity';
+    search.value = searches.todo;
+    todoView.route(todoRoute[1]);
+    render();
+    return;
+  }
   const date = location.hash.match(/^#report\/(\d{4}-\d{2}-\d{2})$/)?.[1];
   const previous = tab;
   tab = date ? 'report' : 'activity';
@@ -244,12 +262,19 @@ const collapsed = new Set();
 $('#search-icon').append(icon('search'));
 $('#close-detail').append(icon('close'));
 $('#close-detail').addEventListener('click', () => detail.close());
+const viewGlyphs = { date: 'calendar', project: 'folder', todo: 'todo' };
 for (const control of viewButtons) {
-  control.prepend(icon(control.dataset.view === 'date' ? 'calendar' : 'folder'));
+  control.prepend(icon(viewGlyphs[control.dataset.view]));
   control.addEventListener('click', () => {
     if (!snapshot || view === control.dataset.view) return;
     view = control.dataset.view;
     search.value = searches[view];
+    if (view === 'todo') {
+      leaveReport();
+      history.replaceState(null, '', location.pathname + location.search + '#todo');
+    } else if (location.hash.startsWith('#todo')) {
+      history.replaceState(null, '', location.pathname + location.search);
+    }
     if (view === 'date') applyFilter();
     else render();
     window.scrollTo(0, 0);
@@ -376,6 +401,8 @@ search.addEventListener('input', () => {
     if (!previous && next) savedDay = day;
     if (previous && !next && savedDay) day = savedDay;
     applyFilter();
+  } else if (view === 'todo') {
+    todoView.onQuery();
   } else {
     render();
   }
@@ -1551,27 +1578,30 @@ function projectView() {
 
 function render() {
   const byProject = view === 'project';
-  if (byProject) leaveReport();
-  activeReportDay = !byProject && tab === 'report' ? day : null;
+  const byTodo = view === 'todo';
+  if (view !== 'date') leaveReport();
+  activeReportDay = view === 'date' && tab === 'report' ? day : null;
   if (!activeReportDay) stopReport();
   for (const control of viewButtons) {
     control.setAttribute('aria-pressed', String(control.dataset.view === view));
   }
-  $('#history').hidden = byProject;
+  $('#history').hidden = view !== 'date';
   $('#project-history').hidden = !byProject;
-  const viewLabel = byProject ? 'Project history' : activeReportDay ? 'Daily report' : 'Daily activity';
+  $('#todo-history').hidden = !byTodo;
+  const viewLabel = byTodo ? 'Todos' : byProject ? 'Project history' : activeReportDay ? 'Daily report' : 'Daily activity';
   $('#view-label').textContent = viewLabel;
   document.title = activeReportDay ? `Worklog · Daily report · ${day}` : `Worklog · ${viewLabel}`;
-  $('#bar-icon').replaceChildren(icon(byProject ? 'folder' : activeReportDay ? 'list' : 'activity'));
-  search.placeholder = byProject ? 'Search this folder…' : 'Search sessions and prompts…';
-  search.setAttribute('aria-label', byProject ? 'Search sessions and prompts in this folder' : 'Search sessions and prompts');
-  const nodes = byProject ? projectView() : dateView();
+  $('#bar-icon').replaceChildren(icon(byTodo ? 'todo' : byProject ? 'folder' : activeReportDay ? 'list' : 'activity'));
+  search.placeholder = byTodo ? 'Search todos…' : byProject ? 'Search this folder…' : 'Search sessions and prompts…';
+  search.setAttribute('aria-label', byTodo ? 'Search todo titles, notes and folders' : byProject ? 'Search sessions and prompts in this folder' : 'Search sessions and prompts');
+  const nodes = byTodo ? todoView.render() : byProject ? projectView() : dateView();
   if (snapshot.unreadable) {
     nodes.push(el('p', 'read-note', `${count(snapshot.unreadable, 'log')} could not be read.`));
   }
   main.setAttribute('aria-busy', 'false');
   main.replaceChildren(...nodes);
-  if (!byProject) {
+  if (byTodo) todoView.afterRender();
+  if (view === 'date') {
     paintAvailability();
     updateAvailability(day);
   }
@@ -1663,7 +1693,7 @@ async function openDetail(entry, trigger) {
   const instructions = el('div', 'prompt-context');
   const promptBody = el('div', '', el('p', 'muted', 'Loading prompts…'));
   prompts.append(promptBody);
-  detailContent.replaceChildren(heading, resumePanel(entry), stats, instructions, prompts, files);
+  detailContent.replaceChildren(heading, todoView.drawerSection(entry), resumePanel(entry), stats, instructions, prompts, files);
   detailContent.scrollTop = 0;
   detail.showModal();
   $('#close-detail').focus();
@@ -1722,13 +1752,55 @@ async function refresh() {
   }
 }
 
-await Promise.all([refresh(), loadSavedReports()]);
-if (location.hash.startsWith('#report/')) showReportRoute();
+function openTodo(id) {
+  view = 'todo';
+  leaveReport();
+  search.value = searches.todo;
+  todoView.route(id);
+  render();
+  window.scrollTo(0, 0);
+}
+
+const todoView = createTodoView({
+  el, icon, button, count, number, compact, duration, formatDay, parentPath, harnessLabel, sourceNames,
+  sessionRow, combineSession, openDetail,
+  dayLabel: date => (date === snapshot.today ? `Today · ${formatDay(date)}` : dayFormat.format(parseDay(date)))
+    + (date.slice(0, 4) !== snapshot.today.slice(0, 4) ? `, ${date.slice(0, 4)}` : ''),
+  time: value => clock.format(value),
+  zone: () => zone,
+  tone: cwd => projectColor.get(cwd),
+  sessions: () => snapshot?.sessions ?? [],
+  allSessions: () => allSessions,
+  query: () => searchQuery('todo'),
+  clearQuery: () => {
+    searches.todo = '';
+    if (view === 'todo') search.value = '';
+    todoView.onQuery();
+  },
+  isActive: () => view === 'todo',
+  setHash: id => {
+    if (view === 'todo') history.replaceState(null, '', location.pathname + location.search + (id ? '#todo/' + id : '#todo'));
+  },
+  rerender: () => render(),
+  refreshSnapshot: () => refresh(),
+  closeDrawer: () => detail.close(),
+  navigate: openTodo,
+});
+
+// Claim a #todo/<id> address before the first render can pick another todo.
+const startRoute = location.hash.match(/^#todo(?:\/([\w-]+))?$/);
+if (startRoute) {
+  view = 'todo';
+  todoView.route(startRoute[1]);
+}
+await Promise.all([refresh(), loadSavedReports(), todoView.load()]);
+if (location.hash.startsWith('#report/') || location.hash.startsWith('#todo')) showReportRoute();
 else render();
-setInterval(() => {
+setInterval(async () => {
   const focused = document.activeElement;
-  if (!document.hidden && !detail.open && !activeReportDay) {
-    if (snapshot && view === 'date') updateAvailability(day);
-    if (!main.contains(focused) || focused.matches('h1')) refresh();
-  }
+  if (document.hidden || detail.open || activeReportDay || document.querySelector('.picker[open]')) return;
+  if (snapshot && view === 'date') updateAvailability(day);
+  const idle = !main.contains(focused) || focused.matches('h1');
+  if (view === 'todo' && idle && !todoView.isEditing() && (await todoView.load()).changed) render();
+  if (idle) refresh();
 }, 30_000);
