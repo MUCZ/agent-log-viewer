@@ -1,6 +1,6 @@
 # Worklog
 
-Worklog is a local, read-only activity dashboard for Codex, Claude Code and Pi on macOS.
+Worklog is a local activity dashboard for Codex, Claude Code and Pi on macOS. It reads agent history without changing it and keeps its own todos and reports beside it.
 
 ## Platform scope
 
@@ -32,6 +32,20 @@ Worklog follows the system light or dark appearance. Use the theme button at the
 
 With Ghostty installed, **Open in Ghostty** opens the working directory from a project header or session drawer.
 
+## Todos
+
+Choose **By todo** to plan work as todos and keep every agent session attached to the task it served. The sidebar lists todos by status (**Open**, **In progress**, **Done**) and by project folder.
+
+- **Add.** Type in **Add a todo** and press Return. Press N anywhere in the view to jump there. A todo added inside a project list uses that folder. Start or end the title with P0, P1 or P2 to set its priority.
+- **Edit.** Select a todo to edit its title, priority, project folder and notes. Changes save as you type.
+- **Prioritize.** Priority is optional. P0 is the most urgent. Within each status, todos sort by priority, then by your manual order.
+- **Organize.** Click the circle to finish a todo. Set **To do**, **In progress** or **Done** at the top of the details. Drag rows to reorder them among todos of the same priority. With a row focused, ↑ and ↓ select, X finishes, S toggles in progress, 0, 1 and 2 set the priority (press it again to clear), ⌥↑ and ⌥↓ reorder, and Delete removes the todo. Completing or deleting a todo offers **Undo**.
+- **Start a session.** Select **Start session**, choose Claude Code, Codex or Pi, a folder and the first prompt, then **Open in Ghostty** or **Copy command**. Worklog moves the todo to in progress and links the new session as soon as it appears in the logs. Claude Code and Pi sessions get their ID up front. A Codex session is matched by its folder, start time and first prompt.
+- **Link earlier work.** **Link session** searches the whole history and suggests sessions from the same folder that share words with the todo. In any view, a session's details show the todos it belongs to. **Add to todo** searches open todos or creates a new one from the session.
+- **Return to the work.** Linked sessions are grouped by day with their active time and tokens. Open one to read its prompts or copy its resume command, or hover it to unlink it.
+
+Todos are saved in `~/Library/Application Support/Worklog/todos.json`, or in `WORKLOG_TODO_FILE` when set. Each save keeps the previous version as `todos.json.bak`.
+
 ## Daily reports
 
 In **By date**, switch the day page from **Activity** to **Daily report**. The tab shows whether a report is saved, and a small mark in the history list flags days that have one. The calendar, history list and arrow keys keep working, so you can step through reports day by day. Each report has its own address, such as `#report/2026-11-27`.
@@ -54,4 +68,4 @@ The server uses `google/gemini-4-hydrogen`. Set `OPENROUTER_API_KEY` or point `W
 - Changed files come from successful patch, edit and write tools. Edits made through shell commands may be absent.
 - For Codex, Worklog also reads archived rollouts and uses the read-only SQLite index for titles and related metadata when available. Codex subagents and review threads are omitted.
 
-Browsing session history runs locally and requires no package installation or model API key.
+Browsing session history and todos runs locally and requires no package installation or model API key.

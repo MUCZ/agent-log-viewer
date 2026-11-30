@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#1a1917">
-  <meta name="description" content="Browse local Codex, Claude Code and Pi sessions by date and project.">
+  <meta name="description" content="Browse local Codex, Claude Code and Pi sessions by date, project and todo.">
   <title>Worklog · Daily activity</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f55d0'/%3E%3Cg fill='%23ffffff'%3E%3Crect x='9' y='15' width='4' height='9' rx='2'/%3E%3Crect x='14' y='8' width='4' height='16' rx='2'/%3E%3Crect x='19' y='12' width='4' height='12' rx='2'/%3E%3C/g%3E%3C/svg%3E">
   <script src="/theme.js"></script>
@@ -20,6 +20,7 @@
       </div>
       <nav class="view-nav" aria-label="History views">
         <button type="button" data-view="date" aria-pressed="true">By date</button>
+        <button type="button" data-view="todo" aria-pressed="false">By todo</button>
         <button type="button" data-view="project" aria-pressed="false">By project</button>
       </nav>
       <section id="history" aria-label="Activity by day">
@@ -50,6 +51,12 @@
         </fieldset>
         <div class="folder-header side-label">Working directories <span id="project-count"></span></div>
         <nav id="project-list" class="project-list" aria-label="Working directories"></nav>
+      </section>
+      <section id="todo-history" aria-label="Todo lists" hidden>
+        <div class="folder-header side-label">Status</div>
+        <nav id="todo-lists" class="todo-nav" aria-label="Todos by status"></nav>
+        <div class="folder-header side-label">Projects <span id="todo-project-count"></span></div>
+        <nav id="todo-projects" class="todo-nav todo-nav-projects" aria-label="Todos by project"></nav>
       </section>
       <div class="sidebar-footer">
         <span class="local-dot"></span> Local &amp; read-only
