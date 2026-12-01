@@ -133,24 +133,35 @@ export function createTodoMap(host) {
     return !isPastGroup(group, host.today()) || Boolean(exclude && members.length);
   }
 
+  // The rectangle a resized frame keeps, following a drag of its header or edge.
+  function chosenRect(group) {
+    if (drag?.type === 'resize' && drag.gid === group.id) return drag.rect;
+    const place = drag?.type === 'group' && drag.gid === group.id ? drag.groupPlace : group.place;
+    return place && group.size ? { x: place.x, y: place.y, w: group.size.w, h: group.size.h } : null;
+  }
+
+  // The frame around a group's todos. A frame the person resized keeps that rectangle and stretches
+  // only while todos reach past it.
   function computeFrames({ exclude = null } = {}) {
     const result = new Map();
     const shown = visibleTodos();
     for (const group of host.groups()) {
       const members = shown.filter(todo => todo.group === group.id && !exclude?.has(todo.id)).map(rectOf).filter(Boolean);
+      const chosen = chosenRect(group);
       if (members.length) {
         const box = boundsOf(members);
-        result.set(group.id, {
-          id: group.id, x: box.x - FRAME.pad, y: box.y - FRAME.head,
-          w: Math.max(FRAME.minW, box.w + FRAME.pad * 2), h: box.h + FRAME.head + FRAME.pad, empty: false,
-        });
+        const fitted = { x: box.x - FRAME.pad, y: box.y - FRAME.head, w: Math.max(FRAME.minW, box.w + FRAME.pad * 2), h: box.h + FRAME.head + FRAME.pad };
+        result.set(group.id, { id: group.id, ...chosen ? boundsOf([fitted, chosen]) : fitted, empty: false });
         continue;
       }
       const place = drag?.type === 'group' && drag.gid === group.id ? drag.groupPlace : group.place;
-      if (place && showsEmpty(group, exclude)) result.set(group.id, { id: group.id, x: place.x, y: place.y, w: FRAME.minW, h: FRAME.minH, empty: true });
+      if (place && showsEmpty(group, exclude)) {
+        result.set(group.id, { id: group.id, ...chosen ?? { x: place.x, y: place.y, w: FRAME.minW, h: FRAME.minH }, empty: true });
+      }
     }
     return result;
   }
+
 
   // The smallest frame under the point.
   function frameAt(candidates, point) {
@@ -181,7 +192,9 @@ export function createTodoMap(host) {
     }
     for (const [id, change] of Object.entries(changes.groups ?? {})) {
       const group = host.findGroup(id);
-      if (group && 'place' in change) group.place = change.place;
+      if (!group) continue;
+      if ('place' in change) group.place = change.place;
+      if ('size' in change) group.size = change.size;
     }
   }
 
@@ -192,7 +205,8 @@ export function createTodoMap(host) {
     const shift = at => ({ x: Math.round(at.x + origin.x), y: Math.round(at.y + origin.y) });
     return {
       todos: Object.fromEntries([...layout.todos].map(([id, at]) => [id, { place: shift(at) }])),
-      groups: Object.fromEntries([...layout.groups].map(([id, at]) => [id, { place: shift(at) }])),
+      // Tidy fits each frame to its todos again.
+      groups: Object.fromEntries([...layout.groups].map(([id, at]) => [id, { place: shift(at), size: null }])),
     };
   }
 
@@ -441,6 +455,13 @@ export function createTodoMap(host) {
     head.append(more);
     node.append(head);
     if (!tally.total) node.append(el('p', 'map-group-empty', 'Drag todos here, or double-click to add one.'));
+    for (const edge of ['e', 's', 'se']) {
+      const handle = el('span', `map-group-resize is-${edge}`);
+      handle.dataset.edge = edge;
+      handle.title = group.size ? 'Drag to resize. Double-click to fit the frame to its todos.' : 'Drag to resize';
+      handle.setAttribute('aria-hidden', 'true');
+      node.append(handle);
+    }
     return node;
   }
 
@@ -747,7 +768,7 @@ export function createTodoMap(host) {
     current.cleanup?.();
     current.draft?.remove();
     marquee.hidden = true;
-    root.classList.remove('is-dragging', 'is-connecting', 'is-connect-bad', 'is-panning-active');
+    root.classList.remove('is-dragging', 'is-connecting', 'is-connect-bad', 'is-panning-active', 'is-resizing', 'is-resizing-e', 'is-resizing-s', 'is-resizing-se');
     for (const node of nodeLayer.querySelectorAll('.is-dragging, .is-source, .is-connect-ok, .is-connect-bad')) {
       node.classList.remove('is-dragging', 'is-source', 'is-connect-ok', 'is-connect-bad');
     }
@@ -776,9 +797,12 @@ export function createTodoMap(host) {
       : selection.has(id) && selection.size > 1 ? [...selection].filter(other => host.find(other)?.place) : [id];
     if (!group && !host.find(id)?.place) return;
     const frame = group ? frames.get(group) : null;
+    const sized = group ? host.findGroup(group) : null;
+    // A resized frame moves its own rectangle. Others move the outline drawn around their todos.
+    const origin = sized?.size && sized.place ? { ...sized.place } : frame ? { x: frame.x, y: frame.y } : null;
     drag = {
       type: group ? 'group' : 'node', id, gid: group, ids: members, sx: event.clientX, sy: event.clientY, moved: false,
-      positions: new Map(), target: null, origin: frame ? { x: frame.x, y: frame.y } : null, groupPlace: null,
+      positions: new Map(), target: null, origin, groupPlace: null,
     };
     track(event, next => {
       const dx = next.clientX - drag.sx;
@@ -833,6 +857,8 @@ export function createTodoMap(host) {
     // Keep each frame's origin where it is drawn, so an emptied frame stays in place.
     const after = computeFrames();
     for (const id of affected) {
+      // A resized frame stays where it was put. Its header drag already moved it.
+      if (host.findGroup(id)?.size) continue;
       const frame = after.get(id);
       if (frame && !frame.empty) changes.groups[id] = { place: { x: Math.round(frame.x), y: Math.round(frame.y) } };
     }
@@ -843,6 +869,58 @@ export function createTodoMap(host) {
     if (joined && current.ids.some(id => changes.todos[id]?.group === target)) {
       host.toast(`Moved ${moved === 1 ? 'the todo' : count(moved, 'todo')} to ${groupLabel(joined, host.today())}.`);
     }
+  }
+
+  // Drags a frame's right edge, bottom edge or corner. It cannot shrink past its todos.
+  function startResize(event, id, edge) {
+    event.preventDefault();
+    const frame = frames.get(id);
+    if (!frame) return;
+    const members = visibleTodos().filter(todo => todo.group === id).map(rectOf).filter(Boolean);
+    const box = boundsOf(members);
+    const minW = Math.max(FRAME.minW, box ? box.x + box.w + FRAME.pad - frame.x : 0);
+    const minH = Math.max(box ? 0 : FRAME.minH, box ? box.y + box.h + FRAME.pad - frame.y : 0, FRAME.head + 24);
+    drag = { type: 'resize', gid: id, sx: event.clientX, sy: event.clientY, moved: false, rect: { x: frame.x, y: frame.y, w: frame.w, h: frame.h } };
+    hideEdgeRemove();
+    closeMenu(false);
+    root.classList.add('is-resizing', `is-resizing-${edge}`);
+    track(event, next => {
+      const dx = (next.clientX - drag.sx) / view.k;
+      const dy = (next.clientY - drag.sy) / view.k;
+      drag.moved ||= Math.hypot(dx, dy) > 1;
+      drag.rect = {
+        ...drag.rect,
+        w: edge === 's' ? frame.w : Math.round(Math.max(minW, frame.w + dx)),
+        h: edge === 'e' ? frame.h : Math.round(Math.max(minH, frame.h + dy)),
+      };
+      scheduleOverlay();
+    }, () => {
+      const current = drag;
+      drag = null;
+      root.classList.remove('is-resizing', `is-resizing-${edge}`);
+      if (!current.moved) return afterDrag();
+      const { x, y, w, h } = current.rect;
+      host.saveLayout({ groups: { [id]: { place: { x: Math.round(x), y: Math.round(y) }, size: { w, h } } } });
+      paint();
+    });
+  }
+
+  // Lets a resized frame fit its todos again.
+  function fitFrame(id) {
+    const group = host.findGroup(id);
+    if (!group?.size) return;
+    const change = { size: null };
+    const members = visibleTodos().filter(todo => todo.group === id).map(rectOf).filter(Boolean);
+    const box = boundsOf(members);
+    if (box) change.place = { x: Math.round(box.x - FRAME.pad), y: Math.round(box.y - FRAME.head) };
+    const changes = { groups: { [id]: change } };
+    const before = host.layoutSnapshot(changes);
+    host.saveLayout(changes);
+    paint();
+    host.toast(`Fitted ${groupLabel(group, host.today())} to its todos.`, { label: 'Undo', run: async () => {
+      await host.saveLayout(before);
+      paint();
+    } });
   }
 
   function startConnect(event, source) {
@@ -948,6 +1026,8 @@ export function createTodoMap(host) {
     const port = event.target.closest('.map-port');
     if (port) return startConnect(event, port.closest('.map-node').dataset.id);
     if (event.target.closest('.todo-check')) return;
+    const resize = event.target.closest('.map-group-resize');
+    if (resize) return startResize(event, resize.closest('.map-group').dataset.id, resize.dataset.edge);
     const head = event.target.closest('.map-group-head');
     if (head) {
       if (event.target.closest('button')) return;
@@ -976,6 +1056,8 @@ export function createTodoMap(host) {
   }
 
   function onDoubleClick(event) {
+    const resize = event.target.closest('.map-group-resize');
+    if (resize) return fitFrame(resize.closest('.map-group').dataset.id);
     if (event.target.closest('.map-node, .map-panel, .map-toolbar, .map-menu, .map-editor, .map-hint, .map-group-head, .map-edge-remove, .map-edge')) return;
     const point = toWorld(event.clientX, event.clientY);
     const frame = event.target.closest('.map-group');
@@ -1230,6 +1312,7 @@ export function createTodoMap(host) {
       isPastGroup(group, today) && open ? { label: 'Move unfinished to today', run: () => host.carryOver(id) } : null,
       { label: 'Open as list', run: () => host.openGroupList(id) },
       members.length > 1 ? { label: 'Tidy group', run: () => tidyGroup(id) } : null,
+      group.size ? { label: 'Fit to its todos', run: () => fitFrame(id) } : null,
       { separator: true },
       { label: 'Delete group', danger: true, run: () => host.removeGroup(id) },
     ], { title: label });

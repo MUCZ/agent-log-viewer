@@ -1303,6 +1303,22 @@ h1 { font-family: var(--font-display); font-size: clamp(2rem, 3vw, 2.75rem); fon
 .map-group-more:hover, .map-group-more[aria-expanded="true"] { color: var(--ink); background: color-mix(in srgb, var(--accent) 10%, var(--paper)); }
 .map-group-rename { min-width: 0; width: 150px; height: 26px; padding: 0 7px; border: 0; border-radius: 6px; outline: none; color: var(--ink); background: var(--paper); box-shadow: inset 0 0 0 1px var(--accent); font: 680 .8rem var(--font-ui); }
 .map-group-empty { padding: 10px 16px; color: var(--ink-3); font-size: .75rem; line-height: 1.45; }
+.map-group-resize { position: absolute; z-index: 1; }
+.map-group-resize.is-e { top: 16px; right: -5px; bottom: 16px; width: 10px; cursor: ew-resize; }
+.map-group-resize.is-s { left: 16px; right: 16px; bottom: -5px; height: 10px; cursor: ns-resize; }
+.map-group-resize.is-se { right: -6px; bottom: -6px; width: 18px; height: 18px; cursor: nwse-resize; }
+.map-group-resize.is-se::after {
+  content: ''; position: absolute; right: 8px; bottom: 8px; width: 8px; height: 8px; border-radius: 0 0 4px 0;
+  box-shadow: inset -2px -2px 0 color-mix(in srgb, var(--accent) 55%, transparent); opacity: 0; transition: opacity .14s ease;
+}
+.map-group:hover .map-group-resize.is-se::after, .todo-map.is-resizing .map-group-resize.is-se::after { opacity: 1; }
+.map-group:has(.map-group-resize.is-e:hover), .map-group:has(.map-group-resize.is-s:hover), .map-group:has(.map-group-resize.is-se:hover) {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.todo-map.is-resizing-e, .todo-map.is-resizing-e * { cursor: ew-resize !important; }
+.todo-map.is-resizing-s, .todo-map.is-resizing-s * { cursor: ns-resize !important; }
+.todo-map.is-resizing-se, .todo-map.is-resizing-se * { cursor: nwse-resize !important; }
+.todo-map.is-resizing .map-node { pointer-events: none; }
 
 /* Inline editor and marquee */
 .map-editor {

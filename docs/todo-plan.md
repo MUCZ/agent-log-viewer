@@ -48,7 +48,7 @@ A group is a frame of todos you plan to do together. Most groups are days, but y
 - **Dated groups roll over.** A group may carry a date. Without a name, its label comes from the date: **Today**, **Tomorrow**, **Yesterday**, or a weekday and date. Tomorrow's **Today** group reads **Yesterday · 2 unfinished**, with **Move unfinished to today**. That action moves open members into today's group and creates the group if it does not exist yet.
 - **Named groups** such as “Release 0.2” or “Waiting on review” work the same way, with or without a date.
 - A todo belongs to at most one group. Drop a node inside a frame to join it, or drag it out to leave. The details have a **Group** field for the same choice.
-- A frame grows to fit its members. Its header shows the label, a date chip and progress such as 1 of 3 done. Drag the header to move the whole group. Double-click the label to rename it. The ⋯ menu sets or clears the date and deletes the group. Deleting a group keeps its todos and offers **Undo**.
+- A frame fits its members until you drag its right edge, bottom edge or corner to make room for more. A resized frame keeps that rectangle and stretches only while a todo reaches past it. Double-clicking the corner, **Fit to its todos** in the ⋯ menu, or **Tidy** fits it to its members again. Todos a frame is stretched over join only when dragged in. Its header shows the label, a date chip and progress such as 1 of 3 done. Drag the header to move the whole group. Double-click the label to rename it. The ⋯ menu sets or clears the date and deletes the group. Deleting a group keeps its todos and offers **Undo**.
 - Create a group with **New group** in the toolbar, which offers **Today**, **Tomorrow** and **Named…**, or select several nodes and press ⌘G.
 - List rows show their group as a small chip next to the project.
 
@@ -134,7 +134,7 @@ The panel shows the existing todo card and sessions card: status, priority, proj
 ```
 { "version": 2,
   "todos":  [{ …existing fields, "dependsOn": ["<todo-id>"], "group": "<group-id>" | null, "place": { "x": 0, "y": 0 } | null }],
-  "groups": [{ "id", "name", "date": "YYYY-MM-DD" | null, "place": { "x", "y" }, "created" }] }
+  "groups": [{ "id", "name", "date": "YYYY-MM-DD" | null, "place": { "x", "y" }, "size": { "w", "h" } | null, "created" }] }
 ```
 
 - `POST /api/todos/:id/blockers` with `{ id }` adds an edge, and `DELETE /api/todos/:id/blockers/:blockerId` removes one. Separate add and remove requests avoid overwriting edits from another tab. The server rejects unknown todos, self-edges, duplicates and cycles, and caps the number of edges per todo.

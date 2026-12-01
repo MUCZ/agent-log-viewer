@@ -56,6 +56,13 @@ export function cleanPlace(value) {
   return { x: clamp(value.x), y: clamp(value.y) };
 }
 
+// A frame size the person chose. Null lets the frame fit its todos.
+export function cleanSize(value) {
+  if (!value || typeof value !== 'object' || !Number.isFinite(value.w) || !Number.isFinite(value.h) || value.w <= 0 || value.h <= 0) return null;
+  const clamp = number => Math.round(Math.min(COORDINATE, number));
+  return { w: clamp(value.w), h: clamp(value.h) };
+}
+
 function cleanDay(value) {
   if (value == null || value === '') return null;
   if (typeof value !== 'string' || !dayPattern.test(value) || Number.isNaN(Date.parse(value + 'T00:00:00Z'))) {
@@ -72,6 +79,7 @@ export function normalizeGroup(raw, now = Date.now()) {
       name: field(raw.name, limits.groupName, 'Group name'),
       date: cleanDay(raw.date),
       place: cleanPlace(raw.place),
+      size: cleanSize(raw.size),
       created: timestamp(raw.created, now),
     };
   } catch {
@@ -390,7 +398,9 @@ export function todoStore({ file = process.env.WORKLOG_TODO_FILE || defaultFile,
       }
       for (const [id, change] of groupChanges) {
         const group = groups.find(item => item.id === id);
-        if (group && change && 'place' in change) group.place = cleanPlace(change.place);
+        if (!group || !change || typeof change !== 'object') continue;
+        if ('place' in change) group.place = cleanPlace(change.place);
+        if ('size' in change) group.size = cleanSize(change.size);
       }
       await save();
       return { todos: structuredClone(todos), groups: structuredClone(groups) };

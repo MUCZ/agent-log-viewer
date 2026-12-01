@@ -584,7 +584,9 @@ export function createTodoView(ctx) {
     }
     for (const [id, change] of Object.entries(changes.groups ?? {})) {
       const group = findGroup(id);
-      if (group && 'place' in change) group.place = change.place;
+      if (!group) continue;
+      if ('place' in change) group.place = change.place;
+      if ('size' in change) group.size = change.size;
     }
     let saved = true;
     try {
@@ -611,9 +613,11 @@ export function createTodoView(ctx) {
       if ('place' in change) before.todos[id].place = todo.place;
       if ('group' in change) before.todos[id].group = todo.group;
     }
-    for (const id of Object.keys(changes.groups ?? {})) {
+    for (const [id, change] of Object.entries(changes.groups ?? {})) {
       const group = findGroup(id);
-      if (group) before.groups[id] = { place: group.place };
+      if (!group) continue;
+      before.groups[id] = { place: group.place };
+      if ('size' in change) before.groups[id].size = group.size ?? null;
     }
     return before;
   }

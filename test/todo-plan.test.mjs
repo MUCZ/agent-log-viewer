@@ -224,3 +224,16 @@ test('ungrouped work waiting on grouped todos is placed to their right', () => {
   assert.ok(todos.get('b').x >= todos.get('a').x + NODE.w + NODE.gapX);
   assert.ok(todos.get('c').x > todos.get('b').x);
 });
+
+test('a resized group keeps its size until it is fitted again', async () => {
+  const { store } = await freshStore();
+  const { group } = await store.createGroup({ date: '2026-12-01', place: { x: 0, y: 0 } });
+  assert.equal(group.size, null);
+  let { groups } = await store.layout({ groups: { [group.id]: { size: { w: 640.4, h: 320 } } } });
+  assert.deepEqual(groups[0].size, { w: 640, h: 320 });
+  ({ groups } = await store.layout({ groups: { [group.id]: { size: { w: -1, h: 20 } } } }));
+  assert.equal(groups[0].size, null, 'an invalid size means fit to the todos');
+  ({ groups } = await store.layout({ groups: { [group.id]: { size: { w: 500, h: 300 } } } }));
+  ({ groups } = await store.layout({ groups: { [group.id]: { size: null } } }));
+  assert.equal(groups[0].size, null);
+});
