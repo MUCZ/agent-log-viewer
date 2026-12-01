@@ -31,6 +31,7 @@ const files = new Map([
   ['/project-tree.js', ['project-tree.js', 'text/javascript; charset=utf-8']],
   ['/todo-model.js', ['todo-model.js', 'text/javascript; charset=utf-8']],
   ['/todo-view.js', ['todo-view.js', 'text/javascript; charset=utf-8']],
+  ['/todo-map.js', ['todo-map.js', 'text/javascript; charset=utf-8']],
   ['/style.css', ['style.css', 'text/css; charset=utf-8']],
   ['/theme.js', ['theme.js', 'text/javascript; charset=utf-8']],
 ]);
@@ -172,7 +173,7 @@ async function todoRoute(request, response, origin, path) {
     if (list.some(todo => todo.launches.length)) {
       if (await todos.resolve(launchCandidates((await getSnapshot()).sessions))) list = await todos.list();
     }
-    return json(response, 200, { todos: list, ghostty: await ghosttyInstalled, home: homedir(), limits: todoLimits });
+    return json(response, 200, { todos: list, groups: await todos.groups(), ghostty: await ghosttyInstalled, home: homedir(), limits: todoLimits });
   }
   if (!['POST', 'PATCH', 'DELETE'].includes(method)) return json(response, 405, { error: 'Unsupported method.' });
   if (!sameOrigin(request, origin)) return json(response, 403, { error: 'Edit todos from the local Worklog page.' });
@@ -180,14 +181,25 @@ async function todoRoute(request, response, origin, path) {
   if (body === undefined) return;
 
   if (path === '' && method === 'POST') {
-    if (body?.restore) return json(response, 201, { todo: await todos.restore({ ...body.restore, project: await checkProject(body.restore.project).catch(() => '') }, body.index) });
+    if (body?.restore) {
+      const restored = { ...body.restore, project: await checkProject(body.restore.project).catch(() => '') };
+      return json(response, 201, { todo: await todos.restore(restored, body.index, body.dependents) });
+    }
     return json(response, 201, { todo: await todos.create({ ...body, project: await checkProject(body?.project) }) });
   }
   if (path === '/order' && method === 'POST') return json(response, 200, { order: await todos.reorder(body?.ids) });
+  if (path === '/layout' && method === 'POST') return json(response, 200, await todos.layout(body));
+  if (path === '/groups' && method === 'POST') return json(response, 201, await todos.createGroup(body));
+  const group = path.match(/^\/groups\/([\w-]{1,64})$/);
+  if (group && method === 'PATCH') return json(response, 200, { group: await todos.updateGroup(group[1], body) });
+  if (group && method === 'DELETE') return json(response, 200, await todos.removeGroup(group[1]));
+  if (group || path === '/groups') return json(response, 405, { error: 'Unsupported method.' });
 
-  const match = path.match(/^\/([\w-]{1,64})(?:\/(sessions|launch|launches\/([\w-]{1,64})))?$/);
+  const match = path.match(/^\/([\w-]{1,64})(?:\/(sessions|launch|blockers|(?:launches|blockers)\/([\w-]{1,64})))?$/);
   if (!match) return json(response, 404, { error: 'Unknown todo request.' });
   const [, id, action, launchId] = match;
+  if (action === 'blockers' && method === 'POST') return json(response, 200, { todo: await todos.addBlocker(id, body?.id) });
+  if (action?.startsWith('blockers/') && method === 'DELETE') return json(response, 200, { todo: await todos.removeBlocker(id, launchId) });
   if (!action) {
     if (method === 'PATCH') {
       const patch = { ...body };

@@ -42,7 +42,7 @@ test('todos persist, update and keep their manual order', async () => {
   const reopened = todoStore({ file });
   assert.deepEqual((await reopened.list()).map(todo => todo.title), ['Write the spec', 'Ship it']);
   const saved = JSON.parse(await readFile(file, 'utf8'));
-  assert.equal(saved.version, 1);
+  assert.equal(saved.version, 2);
 });
 
 test('priority is optional and limited to P0 to P2', async () => {

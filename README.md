@@ -34,7 +34,7 @@ With Ghostty installed, **Open in Ghostty** opens the working directory from a p
 
 ## Todos
 
-Choose **By todo** to plan work as todos and keep every agent session attached to the task it served. The sidebar lists todos by status (**Open**, **In progress**, **Done**) and by project folder.
+Choose **By todo** to plan work as todos and keep every agent session attached to the task it served. The sidebar lists todos by status (**Open**, **In progress**, **Done**), the plan map and its groups, and by project folder.
 
 - **Add.** Type in **Add a todo** and press Return. Press N anywhere in the view to jump there. A todo added inside a project list uses that folder. Start or end the title with P0, P1 or P2 to set its priority.
 - **Edit.** Select a todo to edit its title, priority, project folder and notes. Changes save as you type.
@@ -43,6 +43,16 @@ Choose **By todo** to plan work as todos and keep every agent session attached t
 - **Start a session.** Select **Start session**, choose Claude Code, Codex or Pi, a folder and the first prompt, then **Open in Ghostty** or **Copy command**. Worklog moves the todo to in progress and links the new session as soon as it appears in the logs. Claude Code and Pi sessions get their ID up front. A Codex session is matched by its folder, start time and first prompt.
 - **Link earlier work.** **Link session** searches the whole history and suggests sessions from the same folder that share words with the todo. In any view, a session's details show the todos it belongs to. **Add to todo** searches open todos or creates a new one from the session.
 - **Return to the work.** Linked sessions are grouped by day with their active time and tokens. Open one to read its prompts or copy its resume command, or hover it to unlink it.
+
+### Plan
+
+The **Plan** section of the sidebar holds the **Map** and your groups.
+
+- **Map.** The map lays out open todos on a canvas, with dependencies as arrows from the todo that must finish first. Its count is the number of todos ready to start. Click a todo to open its details beside the canvas. Every list feature works there.
+- **Connect.** Drag the dot on a todo's right edge onto the todo it blocks. Drop it on empty space to add a new todo it blocks, or press ⇧N with a todo selected. Worklog refuses an edge that would make a loop. Hover an arrow and click × to remove it. A todo with an unfinished blocker shows **Blocked by** in the map and the lists, but you can still start or finish it. **Blocked by** and **Blocks** in the details manage the same links from any view.
+- **Add and arrange.** Double-click empty canvas to add a todo there. Drag todos to move them, or drag empty space to select several. **Tidy** lays out the selection, or the whole map, automatically and offers **Undo**. **Fit** (⇧1) shows everything. ⇧2 fits the selection. Scroll to pan, pinch or ⌘-scroll to zoom, or hold Space and drag. Arrow keys move between todos. X, S, 0–2 and Delete work as in the lists.
+- **Group.** **New group** makes a group for **Today**, **Tomorrow** or a name of your own. With todos selected, it gathers them into the group (⌘G). Drop a todo inside a frame to join it, or drag it out to leave. A dated group without a name follows the calendar, so tomorrow **Today** reads **Yesterday** and offers **Move unfinished to today**. The ⋯ menu renames the group, changes its date, tidies it, opens it as a list or deletes it while keeping its todos. In the sidebar, a group opens as a list. **Show on map** returns to its frame. A todo's **Group** field sets the same membership.
+- **Done todos.** Finished todos leave the map unless **Show done** is on. Finishing a todo tells you which todos it unblocked.
 
 Todos are saved in `~/Library/Application Support/Worklog/todos.json`, or in `WORKLOG_TODO_FILE` when set. Each save keeps the previous version as `todos.json.bak`.
 

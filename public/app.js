@@ -40,6 +40,13 @@ const glyphs = {
   play: ['M8 5.8v12.4a.8.8 0 0 0 1.2.7l9.8-6.2a.8.8 0 0 0 0-1.4L9.2 5.1a.8.8 0 0 0-1.2.7Z'],
   trash: ['M4.5 7h15M10 11v6M14 11v6', 'M6.5 7l.8 11.2A2 2 0 0 0 9.3 20h5.4a2 2 0 0 0 2-1.8L17.5 7M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7'],
   grip: ['M9.5 6.5h.01M14.5 6.5h.01M9.5 12h.01M14.5 12h.01M9.5 17.5h.01M14.5 17.5h.01'],
+  lock: ['M8 10.5V8a4 4 0 0 1 8 0v2.5', 'M6.5 10.5h11a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z'],
+  map: ['M4 5.5h5v4H4zM15 4h5v4h-5zM15 16h5v4h-5z', 'M9 7.5h3M12 6v12M12 6h3M12 18h3'],
+  frame: ['M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16', 'M8.5 8.5h7v7h-7z'],
+  minus: ['M5.5 12h13'],
+  fit: ['M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15'],
+  tidy: ['M4 5h6v5H4zM14 5h6v5h-6zM4 14h6v5H4zM14 14h6v5h-6z'],
+  more: ['M6 12h.01M12 12h.01M18 12h.01'],
 };
 
 function icon(name) {
@@ -189,12 +196,11 @@ function stopReport() {
 
 function showReportRoute() {
   if (!snapshot) return;
-  const todoRoute = location.hash.match(/^#todo(?:\/([\w-]+))?$/);
-  if (todoRoute) {
+  if (/^#(todo|plan)(\/[\w/-]*)?$/.test(location.hash)) {
     view = 'todo';
     tab = 'activity';
     search.value = searches.todo;
-    todoView.route(todoRoute[1]);
+    todoView.route(location.hash.slice(1));
     render();
     return;
   }
@@ -271,8 +277,8 @@ for (const control of viewButtons) {
     search.value = searches[view];
     if (view === 'todo') {
       leaveReport();
-      history.replaceState(null, '', location.pathname + location.search + '#todo');
-    } else if (location.hash.startsWith('#todo')) {
+      history.replaceState(null, '', location.pathname + location.search + '#' + todoView.hash());
+    } else if (location.hash.startsWith('#todo') || location.hash.startsWith('#plan')) {
       history.replaceState(null, '', location.pathname + location.search);
     }
     if (view === 'date') applyFilter();
@@ -1620,7 +1626,7 @@ function render() {
   $('#history').hidden = view !== 'date';
   $('#project-history').hidden = !byProject;
   $('#todo-history').hidden = !byTodo;
-  const viewLabel = byTodo ? 'Todos' : byProject ? 'Project history' : activeReportDay ? 'Daily report' : 'Daily activity';
+  const viewLabel = byTodo ? (todoView.isMap() ? 'Todos · Map' : 'Todos') : byProject ? 'Project history' : activeReportDay ? 'Daily report' : 'Daily activity';
   $('#view-label').textContent = viewLabel;
   document.title = activeReportDay ? `Worklog · Daily report · ${day}` : `Worklog · ${viewLabel}`;
   $('#bar-icon').replaceChildren(icon(byTodo ? 'todo' : byProject ? 'folder' : activeReportDay ? 'list' : 'activity'));
@@ -1631,6 +1637,7 @@ function render() {
     nodes.push(el('p', 'read-note', `${count(snapshot.unreadable, 'log')} could not be read.`));
   }
   main.setAttribute('aria-busy', 'false');
+  main.classList.toggle('is-map', byTodo && todoView.isMap());
   main.replaceChildren(...nodes);
   if (byTodo) todoView.afterRender();
   if (view === 'date') {
@@ -1788,7 +1795,7 @@ function openTodo(id) {
   view = 'todo';
   leaveReport();
   search.value = searches.todo;
-  todoView.route(id);
+  todoView.route('todo/' + id);
   render();
   window.scrollTo(0, 0);
 }
@@ -1800,6 +1807,7 @@ const todoView = createTodoView({
     + (date.slice(0, 4) !== snapshot.today.slice(0, 4) ? `, ${date.slice(0, 4)}` : ''),
   time: value => clock.format(value),
   zone: () => zone,
+  today: () => snapshot?.today ?? '',
   tone: cwd => projectColor.get(cwd),
   sessions: () => snapshot?.sessions ?? [],
   allSessions: () => allSessions,
@@ -1810,8 +1818,8 @@ const todoView = createTodoView({
     todoView.onQuery();
   },
   isActive: () => view === 'todo',
-  setHash: id => {
-    if (view === 'todo') history.replaceState(null, '', location.pathname + location.search + (id ? '#todo/' + id : '#todo'));
+  setHash: fragment => {
+    if (view === 'todo') history.replaceState(null, '', location.pathname + location.search + '#' + fragment);
   },
   rerender: () => render(),
   refreshSnapshot: () => refresh(),
@@ -1820,14 +1828,14 @@ const todoView = createTodoView({
   linksChanged: paintSessionTodos,
 });
 
-// Claim a #todo/<id> address before the first render can pick another todo.
-const startRoute = location.hash.match(/^#todo(?:\/([\w-]+))?$/);
+// Claim a #todo/<id> or #plan address before the first render can pick another todo.
+const startRoute = /^#(todo|plan)(\/[\w/-]*)?$/.test(location.hash);
 if (startRoute) {
   view = 'todo';
-  todoView.route(startRoute[1]);
+  todoView.route(location.hash.slice(1));
 }
 await Promise.all([refresh(), loadSavedReports(), todoView.load()]);
-if (location.hash.startsWith('#report/') || location.hash.startsWith('#todo')) showReportRoute();
+if (location.hash.startsWith('#report/') || startRoute) showReportRoute();
 else render();
 setInterval(async () => {
   const focused = document.activeElement;
