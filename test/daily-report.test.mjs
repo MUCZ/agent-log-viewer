@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
-import { assembleReport, dailyReports, groupTasks, normalizeRepository } from '../daily-report.mjs';
+import { assembleReport, cleanTask, dailyReports, groupTasks, normalizeRepository, reportModel, todosBySession, translateReport } from '../daily-report.mjs';
 import { sessionHistory } from '../agent-sessions.mjs';
 import { notableCommand } from '../report-evidence.mjs';
 import { nightlyReports, parseClock } from '../nightly-reports.mjs';
@@ -32,7 +33,9 @@ test('daily reports isolate the day, reuse assessments and preserve saved report
   const options = { directory: join(dir, 'reports'), key: async () => 'test', retryDelay: 0, complete: async (_, prompt, data, schema) => {
     if (fail) throw new Error('Model unavailable.');
     let value;
-    if (schema.properties.sessions) {
+    if (schema.properties.texts) {
+      value = { texts: data.texts.map(({ id, text }) => ({ id, text: 'EN ' + text })) };
+    } else if (schema.properties.sessions) {
       batches.push(data.length);
       const text = JSON.stringify(data);
       assert.match(text, /Identified a regression/);
@@ -63,13 +66,17 @@ test('daily reports isolate the day, reuse assessments and preserve saved report
   await Promise.all([service.start(date, sessions), service.start(date, sessions)]);
   const first = await finish(sessions);
   assert.equal(first.error, undefined);
-  assert.equal(first.report.version, 3);
+  assert.equal(first.report.version, 4);
   assert.equal(first.report.trigger, 'manual');
   assert.equal(first.report.analyzed, 1);
   assert.equal(first.stale, false);
   assert.equal(first.report.projects[0].repository, 'github.com/example/repo');
   assert.deepEqual(first.report.projects[0].items[0].links, [pr]);
-  assert.equal(first.report.usage.cost, 0.02);
+  assert.equal(first.report.usage.cost, 0.03);
+  assert.equal(first.report.en.headline, 'EN 评审了 PR #17');
+  assert.deepEqual(first.report.projects[0].en, { name: 'EN repo', summary: 'EN 评审' });
+  assert.deepEqual(first.report.projects[0].items[0].en, { title: 'EN 评审 PR #17', detail: 'EN 发现回归问题' });
+  assert.deepEqual(first.report.projects[0].items[0].todos, []);
   assert.deepEqual((await dailyReports(options).status(date, sessions)).report, first.report);
   assert.deepEqual(Object.keys(await service.list()), [date]);
   await service.start(date, sessions);
@@ -88,7 +95,7 @@ test('daily reports isolate the day, reuse assessments and preserve saved report
   assert.deepEqual(batches, [1, 1]);
   await service.start(date, sessions, true, 'nightly');
   const regenerated = await finish(sessions);
-  assert.equal(regenerated.report.usage.requests, 1);
+  assert.equal(regenerated.report.usage.requests, 2);
   assert.equal(regenerated.report.trigger, 'nightly');
   assert.deepEqual(batches, [1, 1]);
   await makeLog('unreadable');
@@ -121,6 +128,140 @@ test('assembling a report drops unsupported items and restores omitted work and 
   assert.deepEqual(report.projects[1].items.map(i => i.title), ['T2']);
   assert.deepEqual(report.followUps, [{ text: '还要确认缓存策略', project: '其他工作', links: [] }]);
   assert.ok(report.projects.every(p => p.items.every(i => !('sources' in i))));
+});
+
+test('linked todos guide analysis, grouping and status, and relinking re-analyzes only that session', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'worklog-report-todo-test-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const date = '2026-11-26';
+  const load = sessionHistory({ PI_CODING_AGENT_SESSION_DIR: dir, CODEX_HOME: join(dir, 'codex'), CLAUDE_CONFIG_DIR: join(dir, 'claude') });
+  for (const id of ['alpha', 'beta']) {
+    const message = (role, content) => ({ type: 'message', timestamp: date + 'T12:00:00', message: { role, content } });
+    const log = [{ type: 'session', id, cwd: dir }, message('user', 'Work on ' + id), message('assistant', [{ type: 'text', text: 'Worked on ' + id }])];
+    await writeFile(join(dir, id + '.jsonl'), log.map(v => JSON.stringify(v)).join('\n'));
+  }
+  const sessions = [...(await load()).sessions.values()].filter(s => s.summary.day === date);
+  const plan = { id: 'todo-1', title: 'Ship nightly reports', notes: 'Cover sleep catch-up', project: '', status: 'done',
+    completed: new Date(2026, 10, 26, 18).getTime(), sessions: [{ source: 'pi', id: 'alpha' }] };
+  const analyzed = [];
+  const written = [];
+  const options = { directory: join(dir, 'reports'), key: async () => 'test', retryDelay: 0, todos: async () => [plan],
+    complete: async (_, prompt, data, schema) => {
+      let value;
+      if (schema.properties.texts) value = { texts: data.texts.map(({ id, text }) => ({ id, text: 'EN ' + text })) };
+      else if (schema.properties.sessions) {
+        analyzed.push(...data.map(session => session.turns[0].request));
+        value = { sessions: data.map(session => {
+          if (session.todos) assert.deepEqual(session.todos, [{ todo: 0, title: 'Ship nightly reports', notes: 'Cover sleep catch-up', project: '', repository: '' }]);
+          return { index: session.index, tasks: [{ title: session.turns[0].request, detail: '', kind: 'feature', status: 'in_progress',
+            project: 'repo', repository: 'example/repo', open: '', links: [], todo: session.todos ? 0 : -1 }] };
+        }) };
+      } else {
+        written.push(data);
+        value = { headline: 'H', followUps: [], projects: [{ name: 'repo', summary: 'S',
+          items: data.groups[0].records.map(r => ({ kind: 'feature', status: 'in_progress', title: r.title, detail: '', sources: [r.id] })) }] };
+      }
+      return { value, usage: { prompt_tokens: 1, completion_tokens: 1, cost: 0 } };
+    } };
+  const service = dailyReports(options);
+  async function generate(regenerate = false) {
+    await service.start(date, sessions, regenerate);
+    await service.settle(date);
+    return service.status(date, sessions);
+  }
+  const byTitle = report => Object.fromEntries(report.projects[0].items.map(item => [item.title, item]));
+
+  let state = await generate();
+  assert.equal(state.error, undefined);
+  assert.deepEqual(analyzed.sort(), ['Work on alpha', 'Work on beta']);
+  assert.deepEqual(written[0].todos, [{ todo: 'T1', title: 'Ship nightly reports' }]);
+  assert.deepEqual(written[0].groups[0].records.map(r => r.todo ?? null).sort(), ['T1', null]);
+  let items = byTitle(state.report);
+  // The todo was finished on the report's day, so its item counts as done.
+  assert.equal(items['Work on alpha'].status, 'done');
+  assert.deepEqual(items['Work on alpha'].todos, [{ id: 'todo-1', title: 'Ship nightly reports' }]);
+  assert.equal(items['Work on beta'].status, 'in_progress');
+  assert.deepEqual(items['Work on beta'].todos, []);
+  // A session without todos keeps the cache key it had before todos existed.
+  const { records } = JSON.parse(await readFile(join(dir, 'reports', date + '.json'), 'utf8'));
+  const beta = sessions.find(s => s.summary.id === 'beta');
+  const legacyKey = createHash('sha256').update(JSON.stringify([3, reportModel, beta.summary, beta.prompts])).digest('hex');
+  assert.equal(records[legacyKey][0].title, 'Work on beta');
+
+  // Linking a second session makes the report stale, and regenerating analyzes only that session.
+  plan.sessions.push({ source: 'pi', id: 'beta' });
+  assert.equal((await service.status(date, sessions)).stale, true);
+  analyzed.length = 0;
+  state = await generate();
+  assert.deepEqual(analyzed, ['Work on beta']);
+  assert.equal(state.stale, false);
+  assert.deepEqual(byTitle(state.report)['Work on beta'].todos, [{ id: 'todo-1', title: 'Ship nightly reports' }]);
+
+  // Reopening the todo leaves status to the logs again.
+  Object.assign(plan, { status: 'doing', completed: null });
+  analyzed.length = 0;
+  state = await generate(true);
+  assert.deepEqual(analyzed, []);
+  assert.equal(byTitle(state.report)['Work on alpha'].status, 'in_progress');
+});
+
+test('assembling a report links todos, places omitted work by todo and marks todos finished that day as done', () => {
+  const day = '2026-11-26';
+  const todos = new Map([
+    ['a', { id: 'a', title: 'Plan A', status: 'done', completed: new Date(2026, 10, 26, 9).getTime() }],
+    ['b', { id: 'b', title: 'Plan B', status: 'done', completed: new Date(2026, 10, 27, 9).getTime() }],
+  ]);
+  const task = (id, extra) => ({ id, title: 'T' + id, detail: '', kind: 'feature', status: 'in_progress', project: 'app', repository: 'github.com/o/app', open: '', links: [], todo: null, ...extra });
+  const tasks = [task(0, { todo: 'a' }), task(1, { todo: 'a', repository: '', project: 'scratch' }), task(2, { todo: 'b' }), task(3, { status: 'blocked' })];
+  const report = assembleReport({ headline: 'H', followUps: [], projects: [{ name: 'App', summary: 'S', items: [
+    { kind: 'feature', status: 'in_progress', title: 'A', detail: '', sources: [0] },
+    { kind: 'feature', status: 'in_progress', title: 'B', detail: '', sources: [2] },
+    { kind: 'fix', status: 'blocked', title: 'C', detail: '', sources: [3] },
+  ] }] }, tasks, { day, todos });
+  assert.equal(report.projects.length, 1);
+  assert.deepEqual(report.projects[0].items.map(i => [i.title, i.status, i.todos.map(ref => ref.id)]),
+    [['A', 'done', ['a']], ['B', 'in_progress', ['b']], ['C', 'blocked', []], ['T1', 'done', ['a']]]);
+  assert.deepEqual(report.projects[0].items[0].todos, [{ id: 'a', title: 'Plan A' }]);
+});
+
+test('session tasks map to their linked todo and borrow its repository', () => {
+  const linked = todosBySession([{ id: 'b', sessions: [{ source: 'pi', id: 's1' }] },
+    { id: 'a', sessions: [{ source: 'pi', id: 's1' }, { source: 'codex', id: 's2' }] }]);
+  assert.deepEqual(linked({ summary: { source: 'pi', id: 's1' } }).map(todo => todo.id), ['a', 'b']);
+  assert.deepEqual(linked({ summary: { source: 'claude', id: 's1' } }), []);
+  const todos = [{ id: 'a' }, { id: 'b' }];
+  const hints = [{ repository: '' }, { repository: 'git@github.com:o/r.git' }];
+  const raw = { title: 'T', detail: '', kind: 'feature', status: 'done', project: 'p', repository: '', open: '', links: [] };
+  assert.deepEqual([cleanTask({ ...raw, todo: 1 }, new Set(), todos, hints)].map(t => [t.todo, t.repository]), [['b', 'github.com/o/r']]);
+  assert.deepEqual([cleanTask({ ...raw, todo: 1, repository: 'x/y' }, new Set(), todos, hints)].map(t => [t.todo, t.repository]), [['b', 'github.com/x/y']]);
+  assert.equal(cleanTask({ ...raw, todo: 5 }, new Set(), todos, hints).todo, null);
+  assert.equal(cleanTask({ ...raw, todo: -1 }, new Set(), todos, hints).todo, null);
+  assert.equal(cleanTask(raw, new Set()).todo, null);
+});
+
+test('translation adds English beside every text, retries missing strings and keeps names', async () => {
+  const body = { headline: '完成两项', projects: [
+    { name: 'app', summary: '摘要', items: [{ title: '修复', detail: '' }, { title: '修复', detail: '细节' }] },
+    { name: '其他工作', summary: '', items: [{ title: '其他', detail: '' }] },
+  ], followUps: [{ text: '问题', project: '其他工作' }, { text: '问题二', project: 'app' }] };
+  const calls = [];
+  await translateReport(body, async ({ texts }) => {
+    calls.push(texts.map(entry => entry.text));
+    if (calls.length === 2) throw new Error('Model unavailable.');
+    return { texts: texts.filter(entry => entry.text !== '细节').map(entry => ({ id: entry.id, text: 'EN ' + entry.text })) };
+  });
+  assert.deepEqual(calls, [['完成两项', 'app', '摘要', '修复', '细节', '其他', '问题', '问题二'], ['细节']]);
+  assert.deepEqual(body.en, { headline: 'EN 完成两项' });
+  assert.deepEqual(body.projects.map(p => p.en), [{ name: 'EN app', summary: 'EN 摘要' }, { name: 'Other work', summary: '' }]);
+  assert.deepEqual(body.projects[0].items.map(i => i.en), [{ title: 'EN 修复', detail: '' }, { title: 'EN 修复', detail: '细节' }]);
+  assert.deepEqual(body.followUps.map(f => f.en), [{ text: 'EN 问题', project: 'Other work' }, { text: 'EN 问题二', project: 'EN app' }]);
+
+  const failed = { headline: '完成', projects: [], followUps: [] };
+  await assert.rejects(translateReport(failed, async () => { throw new Error('Model unavailable.'); }));
+  assert.equal(failed.en, undefined);
+  const empty = { headline: '', projects: [], followUps: [] };
+  await translateReport(empty, async () => assert.fail('Nothing to translate.'));
+  assert.deepEqual(empty.en, { headline: '' });
 });
 
 test('records group by normalized repository', () => {

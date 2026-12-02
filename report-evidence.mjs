@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { dirname, isAbsolute, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { readReportTranscript } from './agent-sessions.mjs';
 import { dayKey } from './session-log.mjs';
@@ -82,7 +82,28 @@ function assistantTexts(event) {
     .filter(block => ['text', 'output_text'].includes(block?.type) && typeof block.text === 'string').map(block => block.text);
 }
 
-export async function reportEvidence(session, repoCache) {
+function cachedRepo(repoCache, dir) {
+  if (!repoCache.has(dir)) repoCache.set(dir, repoIdentity(dir));
+  return repoCache.get(dir);
+}
+
+// The todos a session is linked to state what it was meant to deliver. The project folder's
+// repository lets work in a scratch folder join the project the todo belongs to.
+async function todoEvidence(todos, repoCache) {
+  const linked = [];
+  for (const [index, todo] of todos.entries()) {
+    linked.push({
+      todo: index,
+      title: excerpt(todo.title, 200),
+      notes: excerpt(todo.notes, 400),
+      project: todo.project ? excerpt(basename(todo.project), 120) : '',
+      repository: (todo.project && await cachedRepo(repoCache, todo.project)) || '',
+    });
+  }
+  return linked;
+}
+
+export async function reportEvidence(session, repoCache, todos = []) {
   const { summary } = session;
   const prompts = [...session.prompts].sort((a, b) => a.time - b.time);
   const links = new Set();
@@ -146,11 +167,10 @@ export async function reportEvidence(session, repoCache) {
   const dirs = [summary.cwd, ...files.map(file => dirname(resolve(summary.cwd || '/', file)))];
   const repos = [];
   for (const dir of new Set(dirs)) {
-    if (!repoCache.has(dir)) repoCache.set(dir, repoIdentity(dir));
-    const repo = await repoCache.get(dir);
+    const repo = await cachedRepo(repoCache, dir);
     if (repo && !repos.includes(repo)) repos.push(repo);
   }
-  return {
+  const evidence = {
     title: excerpt(summary.title, 160),
     agent: summary.source,
     cwd: excerpt(summary.cwd, 220),
@@ -160,4 +180,6 @@ export async function reportEvidence(session, repoCache) {
     links: sample([...links], 24),
     turns: sample(turns, 18),
   };
+  if (todos.length) evidence.todos = await todoEvidence(todos, repoCache);
+  return evidence;
 }

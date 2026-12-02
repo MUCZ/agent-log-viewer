@@ -14,14 +14,17 @@ import { agentArguments, agents, cleanPath, shellCommand, todoLimits, todoStore,
 
 const port = Number(process.env.PORT || 3737);
 const loadHistory = sessionHistory();
-const reports = dailyReports(process.env.WORKLOG_REPORT_DIR ? { directory: process.env.WORKLOG_REPORT_DIR } : {});
+const todos = todoStore();
+const reports = dailyReports({
+  ...process.env.WORKLOG_REPORT_DIR ? { directory: process.env.WORKLOG_REPORT_DIR } : {},
+  todos: linkedTodos,
+});
 const nightly = nightlyReports({
   reports,
   sessionsForDay: async day => [...(await getSnapshot()).sessions.values()].filter(s => s.summary.day === day),
   enabled: !/^(0|off|false|no)$/i.test(process.env.WORKLOG_NIGHTLY_REPORTS ?? ''),
   at: process.env.WORKLOG_NIGHTLY_REPORT_TIME,
 });
-const todos = todoStore();
 const run = promisify(execFile);
 const ghosttyInstalled = Promise.all(['/Applications', join(homedir(), 'Applications')]
   .map(folder => stat(join(folder, 'Ghostty.app')).then(() => true, () => false))).then(found => found.some(Boolean));
@@ -147,6 +150,16 @@ function launchCandidates(sessions) {
     }
   }
   return [...byId.values()];
+}
+
+// Todos for daily reports. Sessions that pending launches started are linked first, so a report
+// sees them even when the todo page has not been opened since.
+async function linkedTodos() {
+  let list = await todos.list();
+  if (list.some(todo => todo.launches.length) && await todos.resolve(launchCandidates((await getSnapshot()).sessions))) {
+    list = await todos.list();
+  }
+  return list;
 }
 
 function latestSlice(sessions, ref) {

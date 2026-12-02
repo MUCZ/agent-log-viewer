@@ -1046,8 +1046,26 @@ const kindInfo = {
   other: { label: 'Other', zh: '其他', glyph: 'dot' },
 };
 const statusInfo = { done: { label: 'Done', zh: '' }, in_progress: { label: 'In progress', zh: '进行中' }, blocked: { label: 'Blocked', zh: '受阻' } };
-const reportPrefs = { filter: 'all', group: 'project' };
-try { reportPrefs.group = localStorage.getItem('worklog-report-group') === 'kind' ? 'kind' : 'project'; } catch {}
+const reportPrefs = { filter: 'all', group: 'project', lang: 'zh' };
+try {
+  reportPrefs.group = localStorage.getItem('worklog-report-group') === 'kind' ? 'kind' : 'project';
+  reportPrefs.lang = localStorage.getItem('worklog-report-lang') === 'en' ? 'en' : 'zh';
+} catch {}
+const reportLanguages = [['zh', '中文', 'zh-Hans'], ['en', 'English', 'en']];
+
+// The report's texts in the chosen language. Project names stay as they are because they match
+// projects to sessions; `label` is the name the page shows. Without a saved English version the
+// report stays in Chinese.
+function localizeReport(report, lang) {
+  const english = lang === 'en' && Boolean(report.en);
+  const text = (node, key) => english ? node.en?.[key] ?? node[key] : node[key];
+  return {
+    ...report, lang: english ? 'en' : 'zh', headline: text(report, 'headline'),
+    projects: report.projects.map(project => ({ ...project, label: text(project, 'name'), summary: text(project, 'summary'),
+      items: project.items.map(item => ({ ...item, title: text(item, 'title'), detail: text(item, 'detail') })) })),
+    followUps: report.followUps.map(followUp => ({ ...followUp, text: text(followUp, 'text'), project: text(followUp, 'project') })),
+  };
+}
 
 // Reports saved before typed items existed render as plain items.
 function normalizeReport(report) {
@@ -1066,24 +1084,46 @@ function reportTone(project) {
   return match ? projectColor.get(match.cwd) : null;
 }
 
+// `report` is localized: Markdown follows the language on screen.
 function reportMarkdown(report, date, coverage, partial) {
-  const line = item => '- 【' + kindInfo[item.kind].zh + '】' + item.title + (item.detail ? '：' + item.detail : '')
-    + (statusInfo[item.status]?.zh ? '（' + statusInfo[item.status].zh + '）' : '')
-    + item.links.map(url => ' [' + linkLabel(url) + '](<' + url + '>)').join('');
-  const parts = ['# ' + date + ' 日报'];
+  const english = report.lang === 'en';
+  const links = item => item.links.map(url => ' [' + linkLabel(url) + '](<' + url + '>)').join('');
+  const line = english
+    ? item => '- [' + kindInfo[item.kind].label + '] ' + item.title + (item.detail ? ': ' + item.detail : '')
+      + (item.status && item.status !== 'done' ? ' (' + statusInfo[item.status].label.toLowerCase() + ')' : '') + links(item)
+    : item => '- 【' + kindInfo[item.kind].zh + '】' + item.title + (item.detail ? '：' + item.detail : '')
+      + (statusInfo[item.status]?.zh ? '（' + statusInfo[item.status].zh + '）' : '') + links(item);
+  const parts = ['# ' + date + (english ? ' daily report' : ' 日报')];
   if (report.headline) parts.push('> ' + report.headline);
   if (partial) parts.push('Partial report · ' + coverage);
   for (const project of report.projects) {
     const intro = [project.repository && '`' + project.repository + '`', project.summary].filter(Boolean).join(' — ');
-    parts.push('## ' + project.name + (intro ? '\n' + intro : '') + '\n' + project.items.map(line).join('\n'));
+    parts.push('## ' + project.label + (intro ? '\n' + intro : '') + '\n' + project.items.map(line).join('\n'));
   }
-  if (report.followUps.length) parts.push('## 待跟进\n' + report.followUps.map(f => '- ' + (f.project ? f.project + '：' : '') + f.text).join('\n'));
+  const separator = english ? ': ' : '：';
+  if (report.followUps.length) parts.push((english ? '## Follow-ups\n' : '## 待跟进\n')
+    + report.followUps.map(f => '- ' + (f.project ? f.project + separator : '') + f.text).join('\n'));
   return parts.join('\n\n');
 }
 
-function linkChips(links) {
-  if (!links.length) return null;
-  const list = el('div', 'report-links');
+// The todos an item advances, as a chip that opens the first one. Deleted todos are left out.
+function reportTodoChip(refs) {
+  const todos = (refs ?? []).map(ref => todoView.todo(ref.id)).filter(Boolean)
+    .sort((a, b) => (a.status === 'done') - (b.status === 'done'));
+  if (!todos.length) return null;
+  const [first] = todos;
+  const chip = el('button', `report-todo session-todo${first.status === 'done' ? ' is-done' : ''}`,
+    icon(first.status === 'done' ? 'check' : 'todo'), el('span', 'visually-hidden', 'Todo: '),
+    el('span', 'session-todo-title', first.title), todos.length > 1 ? el('span', 'session-todo-more', '+' + (todos.length - 1)) : null);
+  chip.type = 'button';
+  chip.title = todos.map(todo => `Todo: ${todo.title} · ${{ todo: 'To do', doing: 'In progress', done: 'Done' }[todo.status]}`).join('\n');
+  chip.addEventListener('click', () => openTodo(first.id));
+  return chip;
+}
+
+function linkChips(links, lead = null) {
+  if (!links.length && !lead) return null;
+  const list = el('div', 'report-links', lead);
   for (const url of links) {
     const link = el('a', '', icon(/github\.com\/[^/]+\/[^/]+\/(?:blob|tree)\//.test(url) ? 'file' : 'link'), linkLabel(url));
     link.href = url;
@@ -1112,13 +1152,13 @@ function kindChip(kind) {
 
 function reportItem(item, context) {
   const tag = context.project
-    ? el('span', `item-project tone-${context.project.tone ?? 'none'}`, el('span', 'tl-dot'), context.project.name)
+    ? el('span', `item-project tone-${context.project.tone ?? 'none'}`, el('span', 'tl-dot'), context.project.label)
     : item.status === null ? null : kindChip(item.kind);
   return el('li', `report-item is-${item.status ?? 'none'}`, statusMark(item.status),
     el('div', 'report-item-body',
       el('div', 'report-item-title', el('span', '', item.title), tag),
       item.detail ? el('p', 'report-item-detail', item.detail) : null,
-      linkChips(item.links)));
+      linkChips(item.links, reportTodoChip(item.todos))));
 }
 
 function reportGroups(report) {
@@ -1144,7 +1184,7 @@ function reportGroups(report) {
       if (!items.length) continue;
       const heading = el('header', 'project-heading',
         el('span', 'project-glyph', icon('folder')),
-        el('span', 'project-label', el('strong', '', project.name), project.repository ? el('code', 'project-path', project.repository) : null),
+        el('span', 'project-label', el('strong', '', project.label), project.repository ? el('code', 'project-path', project.repository) : null),
         el('span', 'section-count', count(items.length, 'item')));
       heading.tabIndex = -1;
       const card = el('section', `report-project project-card${project.tone ? ' tone-' + project.tone : ''}`, heading,
@@ -1167,7 +1207,7 @@ function paintReportGroups(report) {
     el('h2', '', report.projects.length ? 'No items of this type' : 'Nothing to report'),
     el('p', '', report.projects.length ? 'Choose another type to see more of the day.' : 'No substantive tasks were recorded on this day.')));
   for (const chip of document.querySelectorAll('.kind-filter button')) chip.setAttribute('aria-pressed', String(chip.dataset.kind === reportPrefs.filter));
-  for (const option of document.querySelectorAll('.group-toggle button')) option.setAttribute('aria-pressed', String(option.dataset.group === reportPrefs.group));
+  for (const option of document.querySelectorAll('.group-toggle button[data-group]')) option.setAttribute('aria-pressed', String(option.dataset.group === reportPrefs.group));
   const index = document.getElementById('report-index');
   if (index) index.hidden = reportPrefs.group !== 'project' || !report.projects.length;
 }
@@ -1185,8 +1225,30 @@ function reportOverview(report, pending) {
   }
   const card = el('section', 'report-overview');
   if (report.headline) card.append(el('p', 'report-headline', report.headline));
-  const summaryRow = el('div', 'report-summary-row', stats);
+  const languages = el('div', 'group-toggle lang-toggle');
+  languages.setAttribute('role', 'group');
+  languages.setAttribute('aria-label', 'Report language');
+  for (const [lang, label, tag] of reportLanguages) {
+    const option = el('button', '', label);
+    option.type = 'button';
+    option.lang = tag;
+    option.dataset.lang = lang;
+    option.setAttribute('aria-pressed', String(reportPrefs.lang === lang));
+    option.addEventListener('click', () => {
+      if (reportPrefs.lang === lang) return;
+      reportPrefs.lang = lang;
+      try { localStorage.setItem('worklog-report-lang', lang); } catch {}
+      paintReport(reportState);
+      document.querySelector(`.lang-toggle button[data-lang="${lang}"]`)?.focus();
+    });
+    languages.append(option);
+  }
+  const controls = el('div', 'report-view-controls', languages);
+  const summaryRow = el('div', 'report-summary-row', stats, controls);
   card.append(summaryRow);
+  if (reportPrefs.lang === 'en' && report.lang !== 'en' && !pending) {
+    card.append(el('p', 'report-legacy', 'No English version was saved with this report. Regenerate to add one.'));
+  }
   if (!report.legacy && items.length) {
     const kindsPresent = Object.keys(kindInfo).filter(kind => items.some(item => item.kind === kind));
     if (!kindsPresent.includes(reportPrefs.filter)) reportPrefs.filter = 'all';
@@ -1218,7 +1280,7 @@ function reportOverview(report, pending) {
       });
       toggle.append(option);
     }
-    summaryRow.append(toggle);
+    controls.append(toggle);
     card.append(el('div', 'report-toolbar', filter));
   }
   if (report.legacy && !pending) card.append(el('p', 'report-legacy', 'Saved in an earlier format. Regenerate to add types, statuses and follow-ups.'));
@@ -1240,7 +1302,7 @@ function paintReport(state) {
   const index = $('#report-index');
   const followCard = $('#report-follow');
   const { total, progress, stale, error, nightly } = state;
-  const report = state.report && normalizeReport(state.report);
+  const report = state.report && localizeReport(normalizeReport(state.report), reportPrefs.lang);
   const date = activeReportDay;
   const pending = Boolean(progress);
   const runButton = label => {
@@ -1269,7 +1331,7 @@ function paintReport(state) {
   if (!report) {
     meta.append(
       el('div', 'report-status-line', el('span', 'report-saved is-none', pending ? 'Generating' : total == null ? 'Checking…' : 'Not generated')),
-      el('p', 'report-about', 'Summarizes the whole local day across projects and agents. Generating sends short excerpts to OpenRouter; opening a saved report does not.'),
+      el('p', 'report-about', 'Summarizes the whole local day across projects and agents, in Chinese and English, with linked todos as context. Generating sends short excerpts of sessions and their todos to OpenRouter; opening a saved report does not.'),
       nightlyNote(nightly));
     if (!pending && total != null) {
       body.append(el('section', 'empty report-empty',
@@ -1326,10 +1388,10 @@ function paintReport(state) {
       const tone = reportTone(project);
       const jump = el('button', `project-jump${tone ? ' tone-' + tone : ''}`,
         el('span', 'project-jump-mark'),
-        el('span', 'project-jump-label', el('strong', '', project.name), project.repository ? el('span', 'project-jump-path', project.repository) : null),
+        el('span', 'project-jump-label', el('strong', '', project.label), project.repository ? el('span', 'project-jump-path', project.repository) : null),
         el('span', 'project-share', number.format(project.items.length)));
       jump.type = 'button';
-      jump.title = project.repository || project.name;
+      jump.title = project.repository || project.label;
       jump.addEventListener('click', () => {
         if (reportPrefs.filter !== 'all') {
           reportPrefs.filter = 'all';

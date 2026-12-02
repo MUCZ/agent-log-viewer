@@ -14,7 +14,7 @@ On first use, select **Generate report** on the page. Show progress as sessions 
 
 ## What a report looks like
 
-Illustrative English rendering. The proposed default report language is Chinese for personal recall. Preserve project names, file names and issue identifiers verbatim.
+Illustrative English rendering. The report is written in Chinese for personal recall, with an English view of the same report beside it. Preserve project names, file names and issue identifiers verbatim.
 
 > **Friday, November 27**
 >
@@ -44,11 +44,26 @@ Open with a one-line headline and counts of done, in-progress and blocked items.
 | Maintenance | Refactoring, configuration, dependencies, CI, releases, environment, cleanup |
 | Other | Anything else |
 
-Status is **done** only when the logs show completion, **in progress** when work started but was not finished or verified, and **blocked** when a failure or blocker was left unresolved. The reader can filter by type and group by project or by type. Open questions and next steps recorded in the logs appear under **Follow-ups**. Omit greetings and setup chatter. The reading page and **Copy Markdown** both present a standalone report in the same order. Each bullet can link to the observed PR, issue or document that makes its outcome concrete. Both formats omit session references.
+Status is **done** only when the logs show completion, **in progress** when work started but was not finished or verified, and **blocked** when a failure or blocker was left unresolved. The reader can filter by type and group by project or by type. An item that advances a todo shows that todo as a chip, which opens it. Open questions and next steps recorded in the logs appear under **Follow-ups**. Omit greetings and setup chatter. The reading page and **Copy Markdown** both present a standalone report in the same order. Each bullet can link to the observed PR, issue or document that makes its outcome concrete. Both formats omit session references.
 
 ## How projects are discovered
 
 A project is a recognizable body of work, such as Worklog or Ponsu. Each heading answers “what was I working on?” and the bullets under it answer “what happened there?” The same project can span several worktrees, checkouts, harnesses and tasks. An explicitly named research effort can also be a project without a repository. Prefer the most specific project name supported by the actual work. A broad product name shared by several independently maintained repositories is weak evidence for merging them.
+
+### Chinese and English
+
+A **中文 | English** toggle beside the grouping control switches the report's language, and the choice is remembered. Both views show the same headline, projects, items, statuses, links and follow-ups. Only the text differs. The Chinese report is written first. A single translation request then adds an English copy of every text, so the two views cannot drift apart. Identifiers, file names and project names stay verbatim, and **其他工作** reads **Other work**. **Copy Markdown** copies the language on screen, with English type and status labels in the English view. If translation fails, the Chinese report is still saved. A report without English, including any saved before this view existed, shows in Chinese with a note offering **Regenerate**. Regenerating reuses saved session analyses.
+
+### Linked todos
+
+A todo says what a linked session was meant to deliver, which the logs alone often leave implicit. Generation uses this in four places:
+
+- **Evidence.** Each session lists its linked todos, at most four, with the title, a short notes excerpt, the project folder's name and its repository identity. Pending launches are matched to their sessions first, so a session started from a todo counts even if the todo page was not opened afterwards.
+- **Extraction.** The model names the matching deliverable after the todo and records which todo each task advances. A task with no known repository takes the repository of its todo's project folder, so work done in a scratch folder joins its project. A todo's title and notes describe intent, never completion.
+- **Writing.** Records that share a todo are presented as one planned piece of work and merged into one item unless they are clearly separate deliverables. When the writer leaves out a record, it is added back to the project that already holds that todo's work.
+- **Status.** An item is **done** when all of its todos were marked done on the report's day. A todo finished on a later day, or reopened, leaves the status to the logs.
+
+Linking or unlinking a todo changes only that session's cache key. The report shows **Update available**, and regenerating analyzes only the sessions whose links changed. Sessions without todos keep their earlier keys, so existing analyses stay valid.
 
 ### Report generation
 
@@ -87,7 +102,7 @@ The current index exposes prompts, titles, usage and file paths. Generation also
 - Show the actual coverage count. At least 90% coverage meets the existing project target. If any sessions are missing, identify them and offer a retry. Below 90%, label the result **Partial report**, including in copied Markdown.
 - Store the report and internal assessments locally, separately from source logs. Reopening a saved report makes no model call. On update, reuse assessments for unchanged sessions and reconsider the day’s clusters, since new evidence can identify previously unassigned work. Session records are keyed by the day's summary and prompts only, so a session that continues on a later day does not make an earlier report stale.
 - Generate on demand and nightly. After 00:30 the background server generates the previous day's report, catching up to three days after sleep or downtime. It covers days with activity and no report, and refreshes once a report saved before its day ended that has since changed. `WORKLOG_NIGHTLY_REPORTS=off` disables it and `WORKLOG_NIGHTLY_REPORT_TIME` changes the time.
-- OpenRouter receives bounded excerpts and project hints during explicit generation. Store the input tokens, output tokens, request count and cost returned by the API for each successful generation. Browsing sessions and reopening reports run locally.
+- OpenRouter receives bounded excerpts, project hints and linked todo titles and notes excerpts during explicit generation. Store the input tokens, output tokens, request count and cost returned by the API for each successful generation. Browsing sessions and reopening reports run locally.
 
 ## First-release review
 

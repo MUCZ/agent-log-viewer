@@ -2131,6 +2131,7 @@ export function createTodoView(ctx) {
       if (selectedId && !ids.includes(selectedId) && ids[0]) select(ids[0]);
     },
     selectedId: () => selectedId,
+    todo: id => todos.find(todo => todo.id === id) ?? null,
     // Open todos first, so a chip names the work still in progress.
     todosFor(entry) {
       const source = entry.source ?? 'codex';
